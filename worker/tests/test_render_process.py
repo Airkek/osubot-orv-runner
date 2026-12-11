@@ -82,7 +82,7 @@ class ProcessCancellationTests(unittest.IsolatedAsyncioTestCase):
             )
             try:
                 async with asyncio.timeout(5):
-                    while not marker.exists():
+                    while not marker.exists() or len(marker.read_text().split()) != 2:
                         await asyncio.sleep(0.01)
                 parent, child = map(int, marker.read_text().split())
                 task.cancel()

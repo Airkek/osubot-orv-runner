@@ -68,6 +68,10 @@ systemctl --user start osubot-orv-worker.service
 The Quadlet starts on boot and restarts a failed worker. Server connectivity is
 retried automatically. Use `journalctl --user -u osubot-orv-worker.service` for logs.
 
+Skin downloads allow at most two attempts, each capped at 30 seconds with a
+10-second read timeout. A stalled download is retried, partial files are removed,
+and a clear skin download error is returned if both attempts fail.
+
 ## Viewer updates
 
 Rebuild with `--no-cache` to download a newer stable viewer. To use a specific

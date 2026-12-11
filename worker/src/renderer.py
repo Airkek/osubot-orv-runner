@@ -28,6 +28,7 @@ logger = logging.getLogger("orv")
 
 RENDER_OUTPUT_DIR = "renders"
 TEMP_DIR = "temp"
+SKIN_DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=30, connect=10, sock_read=10)
 
 ORV_EXEC = os.getenv("ORV_EXEC", r"/app/osu-replay-viewer/osu-replay-viewer")
 USER_AGENT = (os.getenv("USER_AGENT") or "").strip() or (
@@ -232,17 +233,57 @@ class Renderer:
             path.unlink()
 
         logger.info(f"Downloading skin: {filename} from {url}")
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as resp:
-                if resp.status != 200:
-                    logger.error(f"Failed to download skin {skin}: HTTP {resp.status}")
-                    raise Exception("This skin does not exist.")
-                content = await resp.read()
-                async with aiofiles.open(path, "wb") as f:
-                    await f.write(content)
-                logger.info(f"Skin saved: {filename} ({len(content)} bytes)")
-
+        await self._download_skin_archive(url, path)
+        logger.info("Skin saved: %s (%s bytes)", filename, path.stat().st_size)
         return path
+
+    async def _download_skin_archive(self, url: str, path: Path):
+        partial = path.with_name(path.name + ".part")
+        async with aiohttp.ClientSession(
+            timeout=SKIN_DOWNLOAD_TIMEOUT, headers={"User-Agent": USER_AGENT}
+        ) as session:
+            for attempt in range(2):
+                try:
+                    async with session.get(url) as response:
+                        if response.status == 404:
+                            raise RenderException("This skin does not exist")
+                        if response.status >= 500 or response.status == 429:
+                            response.raise_for_status()
+                        if response.status != 200:
+                            raise RenderException(
+                                f"Skin download failed: HTTP {response.status}"
+                            )
+                        try:
+                            prefix = await response.content.readexactly(4)
+                        except asyncio.IncompleteReadError as error:
+                            raise RenderException(
+                                "Skin download returned an invalid archive"
+                            ) from error
+                        if prefix != b"PK\x03\x04":
+                            raise RenderException(
+                                "Skin download returned an invalid archive"
+                            )
+                        async with aiofiles.open(partial, "wb") as output:
+                            await output.write(prefix)
+                            async for chunk in response.content.iter_chunked(
+                                1024 * 1024
+                            ):
+                                await output.write(chunk)
+                    partial.replace(path)
+                    return
+                except (TimeoutError, aiohttp.ClientError) as error:
+                    if attempt == 1:
+                        reason = (
+                            "timed out" if isinstance(error, TimeoutError) else "failed"
+                        )
+                        raise RenderException(
+                            f"Skin download {reason} after 2 attempts; try again or choose another skin"
+                        ) from error
+                    logger.warning(
+                        "Skin download interrupted, retrying: %s", type(error).__name__
+                    )
+                finally:
+                    partial.unlink(missing_ok=True)
 
     async def _download_beatmapset_with_fallback(
         self, state: BeatmapDownloadState
