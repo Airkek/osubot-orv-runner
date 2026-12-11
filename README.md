@@ -77,7 +77,7 @@ WORKER_TOKEN=<same secret as the main server>
 RENDER_SERVER_URL=http://192.168.1.10:9732
 ORV_DATA_DIR=./orv-data
 VAAPI_DEVICE=/dev/dri/renderD128
-AMD_VIDEO_BITRATE=20M
+AMD_VIDEO_QUALITY=26
 ```
 
 From that worker directory, start the AMD variant:
@@ -182,7 +182,7 @@ Relative volume paths are resolved within the corresponding project directory.
 | `JOB_TIMEOUT_SECONDS` | Server maximum duration per attempt | `1800` |
 | `ORV_DATA_DIR` | Each worker's viewer database and cache | `./orv-data` |
 | `VAAPI_DEVICE` | AMD worker's render node | `/dev/dri/renderD128` |
-| `AMD_VIDEO_BITRATE` | AMD worker's H.264 VBR target | `20M` |
+| `AMD_VIDEO_QUALITY` | AMD worker's H.264 constant QP (0–51, lower means higher quality) | `26` |
 | `OSU_API_CLIENT_ID` | Workers' osu! API v2 OAuth Client ID | unset |
 | `OSU_API_CLIENT_SECRET` | Workers' osu! API v2 OAuth Client Secret | unset |
 
@@ -271,8 +271,10 @@ names where supported by the viewer; this does not imply full o!rdr API compatib
 ### Local encoder settings
 
 NVIDIA encoder defaults are managed in `server/src/orv_config_manager.py`, independently of render
-requests. The AMD worker replaces these with Pipe mode, NV12, `h264_vaapi`, and VBR
-at `AMD_VIDEO_BITRATE`; a small FFmpeg wrapper uploads frames to VA-API hardware surfaces:
+requests. The AMD worker uses Pipe mode, NV12, and `h264_vaapi` with CQP 26.
+A small FFmpeg wrapper uploads frames to VA-API hardware surfaces and applies
+`-rc_mode CQP -qp <AMD_VIDEO_QUALITY>`, since the current viewer does not support
+VA-API constant QP directly. No target video bitrate is set in this mode:
 
 
 | Constant | Viewer config under `ffmpeg_options` | Default |

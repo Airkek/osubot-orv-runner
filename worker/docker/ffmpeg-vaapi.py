@@ -3,14 +3,18 @@ import os
 import sys
 
 
-def vaapi_arguments(arguments, device):
+def vaapi_arguments(arguments, device, quality=26):
     arguments = list(arguments)
     if (
         "-c:v" not in arguments
         or arguments[arguments.index("-c:v") + 1] != "h264_vaapi"
     ):
         return arguments
+    quality = int(quality)
+    if not 0 <= quality <= 51:
+        raise ValueError("AMD_VIDEO_QUALITY must be an integer from 0 to 51")
     arguments = ["-vaapi_device", device, *arguments]
+    arguments[-1:-1] = ["-rc_mode", "CQP", "-qp", str(quality)]
     if "-vf" in arguments:
         index = arguments.index("-vf") + 1
         arguments[index] += ",format=nv12,hwupload"
@@ -27,6 +31,8 @@ def vaapi_arguments(arguments, device):
 
 if __name__ == "__main__":
     args = vaapi_arguments(
-        sys.argv[1:], os.getenv("VAAPI_DEVICE", "/dev/dri/renderD128")
+        sys.argv[1:],
+        os.getenv("VAAPI_DEVICE", "/dev/dri/renderD128"),
+        os.getenv("AMD_VIDEO_QUALITY", "26"),
     )
     os.execv("/usr/bin/ffmpeg", ["ffmpeg", *args])

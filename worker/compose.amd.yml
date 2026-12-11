@@ -18,7 +18,7 @@ services:
       WORKER_GPU: amd
       WORKER_DATA_DIR: /app/work
       VAAPI_DEVICE: ${VAAPI_DEVICE:-/dev/dri/renderD128}
-      AMD_VIDEO_BITRATE: ${AMD_VIDEO_BITRATE:-20M}
+      AMD_VIDEO_QUALITY: ${AMD_VIDEO_QUALITY:-26}
       OSU_LAZER_STORAGE_PATH: /root/.local/share/osu_replay_viewer
     volumes:
       - ${ORV_DATA_DIR:-./orv-data}:/root/.local/share/osu_replay_viewer:rw

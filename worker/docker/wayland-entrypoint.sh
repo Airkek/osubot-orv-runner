@@ -83,7 +83,7 @@ case "${WORKER_GPU:-nvidia}" in
         # Check actual device access and encoding before taking any jobs
         ffmpeg -hide_banner -loglevel error -vaapi_device "${VAAPI_DEVICE:-/dev/dri/renderD128}" \
             -f lavfi -i color=size=128x128:rate=1 -vf 'format=nv12,hwupload' \
-            -frames:v 1 -c:v h264_vaapi -f null -
+            -frames:v 1 -c:v h264_vaapi -rc_mode CQP -qp "${AMD_VIDEO_QUALITY:-26}" -f null -
         ;;
     *)
         echo "Unsupported WORKER_GPU: $WORKER_GPU" >&2

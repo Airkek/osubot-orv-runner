@@ -30,9 +30,10 @@ def configure_encoder(config, backend):
             ffmpeg_executable="/app/docker/ffmpeg-vaapi.py",
             video_encoder="h264_vaapi",
             video_encoder_preset="",
-            video_rate_control="VariableBitrate",
+            # The viewer lacks VA-API CQP support, so the wrapper applies rc_mode and qp
+            video_rate_control=None,
             video_quality=None,
-            video_encoder_bitrate=os.getenv("AMD_VIDEO_BITRATE", "20M"),
+            video_encoder_bitrate=None,
             video_encoder_max_bitrate=None,
             video_encoder_buffer_size=None,
             use_cuda_if_possible=False,

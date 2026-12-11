@@ -36,8 +36,11 @@ docker compose up -d --build
 
 Uses Mesa OpenGL and VA-API H.264. Ryzen AI Max+ 395 needs a recent kernel and AMD
 firmware. Set `VAAPI_DEVICE` if the GPU uses a different render node, and optionally
-adjust `AMD_VIDEO_BITRATE` (default `20M`). Startup verifies hardware rendering and
-VA-API encoding before claiming jobs.
+adjust `AMD_VIDEO_QUALITY` (H.264 constant QP, default `26`, range 0–51). Lower values
+increase quality and file size. The encoder uses CQP rather than a fixed target
+bitrate, so simple scenes can produce smaller files. Existing `AMD_VIDEO_BITRATE`
+settings can be removed. Startup verifies hardware rendering and VA-API CQP
+encoding before claiming jobs.
 
 ```bash
 docker compose -f compose.amd.yml up -d --build
