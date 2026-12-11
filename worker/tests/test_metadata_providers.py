@@ -127,11 +127,11 @@ class OfficialMetadataTests(unittest.IsolatedAsyncioTestCase):
             previous_directory = os.getcwd()
             try:
                 os.chdir(directory)
-                main = importlib.import_module("main")
+                main = importlib.import_module("renderer")
             finally:
                 os.chdir(previous_directory)
 
-        manager = main.RenderManager()
+        manager = main.Renderer()
         mirror = SimpleNamespace(
             name="metadata-mirror",
             lookup_by_md5=AsyncMock(return_value=BeatmapLookupResult(123, 456)),
@@ -186,7 +186,7 @@ class MetadataRegistrationTests(unittest.TestCase):
         self.assertEqual([p.name for p in metadata[1:]], ["nerinyan-v2-lookup", "osu.direct", "Mino", "Hinamizawa"])
         self.assertEqual(
             [p.name for p in beatmapsets],
-            ["osu.direct", "Nerinyan", "osu!gatari", "Mino", "Nekoha", "BeatConnect", "Sayobot", "osu!dl", "Mirria", "Hinamizawa"],
+            ["osu.direct", "Nerinyan", "osu!gatari", "Mino", "Nekoha", "BeatConnect", "Sayobot", "osu!dl", "o!rdr", "Mirria", "Hinamizawa"],
         )
 
     def test_missing_credentials_keep_mirrors_without_v1(self):
@@ -283,10 +283,14 @@ class AdaptiveDownloadOrderTests(unittest.TestCase):
         self.assertEqual(ordered[-1].name, "Hinamizawa")
         return [p.name for p in ordered]
 
-    def test_ranked_approved_and_loved_try_osu_direct_then_nekoha(self):
-        for status in ("ranked", "approved", "loved"):
+    def test_ranked_approved_and_loved_priorities(self):
+        for status, expected in (
+            ("ranked", ["o!rdr", "osu.direct", "Nekoha"]),
+            ("approved", ["osu.direct", "Nekoha"]),
+            ("loved", ["osu.direct", "Nekoha"]),
+        ):
             with self.subTest(status=status):
-                self.assertEqual(self.ordered_names(status)[:2], ["osu.direct", "Nekoha"])
+                self.assertEqual(self.ordered_names(status)[:len(expected)], expected)
 
     def test_unranked_try_nekoha_then_osu_direct(self):
         for status in ("graveyard", "pending", "wip"):
@@ -295,11 +299,12 @@ class AdaptiveDownloadOrderTests(unittest.TestCase):
 
     def test_video_tries_mirria_before_status_specific_order(self):
         for status, expected in (
-            ("ranked", ["Mirria", "osu.direct", "Nekoha"]),
-            ("graveyard", ["Mirria", "Nekoha", "osu.direct"]),
+            ("ranked", ["Mirria", "o!rdr", "osu.direct", "Nekoha"]),
+            ("graveyard", ["Mirria", "o!rdr", "Nekoha", "osu.direct"]),
+            (None, ["Mirria", "o!rdr"]),
         ):
             with self.subTest(status=status):
-                self.assertEqual(self.ordered_names(status, has_video=True)[:3], expected)
+                self.assertEqual(self.ordered_names(status, has_video=True)[:len(expected)], expected)
 
     def test_unknown_status_keeps_default_order(self):
         for status in (None, "qualified", "unknown"):
@@ -320,8 +325,8 @@ class AdaptiveRenderFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.previous_directory = os.getcwd()
         os.chdir(self.directory.name)
         self.addCleanup(os.chdir, self.previous_directory)
-        self.main = importlib.import_module("main")
-        self.manager = self.main.RenderManager()
+        self.main = importlib.import_module("renderer")
+        self.manager = self.main.Renderer()
         Path("temp").mkdir()
         Path("renders").mkdir(exist_ok=True)
 
@@ -344,7 +349,6 @@ class AdaptiveRenderFallbackTests(unittest.IsolatedAsyncioTestCase):
             )),
         )]
         self.manager._realm_reader.has_beatmap = AsyncMock(return_value=False)
-        self.manager.delete_after_delay = AsyncMock()
         attempted_archives = []
 
         async def render(cmd, timeout):
@@ -359,11 +363,11 @@ class AdaptiveRenderFallbackTests(unittest.IsolatedAsyncioTestCase):
             replay_hash="replay-md5", beatmap_hash="beatmap-md5"
         )), patch.object(self.main, "run_with_timeout", side_effect=render), \
              patch.object(self.main.aiohttp, "ClientSession"):
-            await self.manager._process_render(7, "replay.osr", "config.json", None, False)
+            await self.manager.render(7, "replay.osr", "config.json", None, False)
 
         self.assertEqual(attempted_archives, ["Nekoha", "osu.direct"])
         self.assertEqual([p.name for p in self.manager._beatmapset_providers], ["osu.direct", "Nekoha"])
-        self.assertEqual(self.manager.renders[7], "done")
+        self.assertEqual(Path("renders/7.mp4").read_bytes(), b"video")
         for provider in providers:
             self.assertEqual(provider.download_beatmapset.await_count, 1)
 

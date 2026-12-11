@@ -1,4 +1,14 @@
-FROM nvidia/cuda:13.4.3-devel-ubuntu26.04
+ARG WORKER_GPU=nvidia
+FROM docker.io/nvidia/cuda:13.4.3-devel-ubuntu26.04 AS gpu-nvidia
+
+FROM docker.io/library/ubuntu:26.04 AS gpu-amd
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1-mesa-dri mesa-va-drivers vainfo \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM gpu-${WORKER_GPU} AS worker
+ARG WORKER_GPU
+ENV WORKER_GPU=${WORKER_GPU}
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -54,7 +64,8 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 # Copy application files (include subdirectories like src/providers)
 COPY src/ /app/
 COPY docker/ /app/docker/
+RUN chmod +x /app/docker/ffmpeg-vaapi.py
 
 # Default command
 ENTRYPOINT ["/bin/bash", "/app/docker/wayland-entrypoint.sh"]
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "9732", "--loop", "asyncio"]
+CMD ["python", "worker.py"]

@@ -143,6 +143,45 @@ class DownloadProbingTests(unittest.IsolatedAsyncioTestCase):
                         candidate.probe_beatmapset.assert_not_awaited()
                         candidate.download_beatmapset.assert_not_awaited()
 
+    async def test_ordr_and_mirria_priority_layers(self):
+        for status, video, mirria_available, expected in (
+            ("ranked", False, True, "o!rdr"),
+            ("graveyard", True, True, "Mirria"),
+            ("graveyard", True, False, "o!rdr"),
+            (None, True, False, "o!rdr"),
+        ):
+            with self.subTest(status=status, video=video, mirria_available=mirria_available):
+                providers = [provider(name) for name in ("osu.direct", "Nekoha", "Mirria", "o!rdr")]
+                providers[2].probe_beatmapset.return_value = mirria_available
+                state = BeatmapDownloadState(BeatmapLookupResult(123, status=status, has_video=video), providers)
+                self.assertTrue(await download_with_fallback(self.session, state, self.destination))
+                self.assertEqual(state.current_provider, expected)
+                for candidate in providers[:2]:
+                    candidate.probe_beatmapset.assert_not_awaited()
+                    candidate.download_beatmapset.assert_not_awaited()
+                if video:
+                    providers[2].probe_beatmapset.assert_awaited_once()
+                else:
+                    providers[2].probe_beatmapset.assert_not_awaited()
+                if expected == "o!rdr":
+                    providers[3].probe_beatmapset.assert_awaited_once()
+                else:
+                    providers[3].probe_beatmapset.assert_not_awaited()
+
+    async def test_missing_ordr_archive_falls_through_and_is_not_retried(self):
+        cache = provider("o!rdr", probe=False)
+        direct = provider("osu.direct")
+        nekoha = provider("Nekoha")
+        state = BeatmapDownloadState(
+            BeatmapLookupResult(123, status="ranked"), [direct, nekoha, cache]
+        )
+        self.assertTrue(await download_with_fallback(self.session, state, self.destination))
+        self.assertEqual(state.current_provider, "osu.direct")
+        self.assertTrue(await download_with_fallback(self.session, state, self.destination))
+        self.assertEqual(state.current_provider, "Nekoha")
+        cache.probe_beatmapset.assert_awaited_once()
+        cache.download_beatmapset.assert_not_awaited()
+
     async def test_hinamizawa_is_only_used_after_other_sources_fail(self):
         first = provider("first", probe=False)
         last = provider("Hinamizawa")
@@ -203,13 +242,15 @@ class MirrorProbeHttpTests(unittest.IsolatedAsyncioTestCase):
             return web.Response(status=self.status, body=self.body)
 
         app = web.Application()
-        app.router.add_get("/b/{id}", serve)
+        app.router.add_get("/ordr/maps/{filename}", serve)
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
-        self.provider = MirrorDownloadBeatmapsetProvider(f"http://127.0.0.1:{port}", "local", "b")
+        self.provider = MirrorDownloadBeatmapsetProvider(
+            f"http://127.0.0.1:{port}", "local", "ordr/maps", ".osz"
+        )
         self.session = aiohttp.ClientSession()
 
     async def asyncTearDown(self):
@@ -221,7 +262,14 @@ class MirrorProbeHttpTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(status=status):
                 self.status = status
                 self.assertTrue(await self.provider.probe_beatmapset(self.session, 123))
-        self.assertEqual(self.requests, [("/b/123", "bytes=0-3")] * 2)
+        self.assertEqual(self.requests, [("/ordr/maps/123.osz", "bytes=0-3")] * 2)
+
+    async def test_download_uses_same_archive_path_without_range(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "map.osz"
+            self.assertTrue(await self.provider.download_beatmapset(self.session, 123, destination))
+            self.assertEqual(destination.read_bytes(), self.body)
+        self.assertEqual(self.requests, [("/ordr/maps/123.osz", None)])
 
     async def test_probe_rejects_html_short_body_and_unavailable_sources(self):
         for status, body in ((200, b"<html>"), (200, b"PK"), (404, b""), (429, b""), (503, b"")):

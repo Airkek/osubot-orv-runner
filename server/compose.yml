@@ -1,0 +1,18 @@
+name: osubot-render-server
+
+services:
+  osubot-render-server:
+    image: osubot-render-server
+    build: .
+    init: true
+    ports:
+      - "${RENDER_SERVER_PORT:-9732}:9732"
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env}
+      RENDER_DATA_DIR: /app/data
+      JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-120}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
+    volumes:
+      - ${RENDER_DATA_DIR:-./data}:/app/data:rw
+    restart: unless-stopped

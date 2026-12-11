@@ -1,0 +1,37 @@
+name: osubot-orv-worker
+
+services:
+  osubot-orv-worker:
+    image: osubot-orv-worker:nvidia
+    build:
+      context: .
+      target: worker
+      args:
+        WORKER_GPU: nvidia
+        OSU_VIEWER_VERSION: ${OSU_VIEWER_VERSION:-latest}
+    init: true
+    env_file:
+      - .env
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      RENDER_SERVER_URL: ${RENDER_SERVER_URL:?Set RENDER_SERVER_URL to the main server URL}
+      WORKER_GPU: nvidia
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      WORKER_DATA_DIR: /app/work
+      OSU_LAZER_STORAGE_PATH: /root/.local/share/osu_replay_viewer
+    volumes:
+      - ${ORV_DATA_DIR:-./orv-data}:/root/.local/share/osu_replay_viewer:rw
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    devices:
+      - /dev/dri:/dev/dri
+    stop_grace_period: 30s
+    restart: unless-stopped

@@ -63,12 +63,33 @@ if ! timeout 30 eglinfo -B -p wayland > "$egl_log" 2>&1; then
     exit 1
 fi
 cat "$weston_log" "$egl_log"
-if ! grep -Eq 'GL renderer: NVIDIA' "$weston_log" ||
-    ! grep -Eq '^OpenGL .* vendor: NVIDIA' "$egl_log" ||
-    grep -Eiq 'renderer:.*(llvmpipe|softpipe|swrast|software rasterizer)' "$weston_log" "$egl_log"; then
-    echo "Hardware NVIDIA OpenGL is required; refusing software rendering" >&2
+if grep -Eiq 'renderer:.*(llvmpipe|softpipe|swrast|software rasterizer)' "$weston_log" "$egl_log"; then
+    echo "Hardware OpenGL is required; refusing software rendering" >&2
     exit 1
 fi
+case "${WORKER_GPU:-nvidia}" in
+    nvidia)
+        if ! grep -Eq 'GL renderer: NVIDIA' "$weston_log" ||
+            ! grep -Eq '^OpenGL .* vendor: NVIDIA' "$egl_log"; then
+            echo "NVIDIA OpenGL is required for the NVIDIA worker" >&2
+            exit 1
+        fi
+        ;;
+    amd)
+        if ! grep -Eiq 'renderer:.*(AMD|Radeon|radeonsi)' "$weston_log" "$egl_log"; then
+            echo "AMD OpenGL is required for the AMD worker" >&2
+            exit 1
+        fi
+        # Check actual device access and encoding before taking any jobs
+        ffmpeg -hide_banner -loglevel error -vaapi_device "${VAAPI_DEVICE:-/dev/dri/renderD128}" \
+            -f lavfi -i color=size=128x128:rate=1 -vf 'format=nv12,hwupload' \
+            -frames:v 1 -c:v h264_vaapi -f null -
+        ;;
+    *)
+        echo "Unsupported WORKER_GPU: $WORKER_GPU" >&2
+        exit 1
+        ;;
+esac
 
 "$@" &
 app_pid=$!

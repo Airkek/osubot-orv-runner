@@ -18,6 +18,8 @@ def _preferred_provider_names(metadata: BeatmapLookupResult) -> List[str]:
         preferred = ["osu.direct", "Nekoha"]
     elif metadata.status in ("graveyard", "pending", "wip"):
         preferred = ["Nekoha", "osu.direct"]
+    if metadata.status == "ranked" or metadata.has_video is True:
+        preferred.insert(0, "o!rdr")
     if metadata.has_video is True:
         preferred.insert(0, "Mirria")
     return preferred
@@ -109,6 +111,12 @@ def build_beatmap_providers() -> Tuple[List[IMetadataProvider], List[IBeatmapset
     beatmapsets.append(
         MirrorDownloadBeatmapsetProvider(
             base_url="https://osudl.org", name="osu!dl", download_path="s",
+        )
+    )
+    beatmapsets.append(
+        MirrorDownloadBeatmapsetProvider(
+            base_url="https://dl2.issou.best", name="o!rdr",
+            download_path="ordr/maps", download_suffix=".osz",
         )
     )
     beatmapsets.append(

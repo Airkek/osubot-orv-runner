@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from fastapi.testclient import TestClient
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -16,7 +15,7 @@ with tempfile.TemporaryDirectory() as directory:
     previous_directory = os.getcwd()
     try:
         os.chdir(directory)
-        main = importlib.import_module("main")
+        main = importlib.import_module("renderer")
     finally:
         os.chdir(previous_directory)
 
@@ -28,7 +27,7 @@ class RenderErrorTests(unittest.IsolatedAsyncioTestCase):
         self.previous_directory = os.getcwd()
         os.chdir(self.directory.name)
         self.addCleanup(os.chdir, self.previous_directory)
-        self.manager = main.RenderManager()
+        self.manager = main.Renderer()
         self.manager.process_replay_file = AsyncMock(return_value=(None, None))
         self.manager._download_beatmapset_with_fallback = AsyncMock()
         Path("renders").mkdir(exist_ok=True)
@@ -39,14 +38,14 @@ class RenderErrorTests(unittest.IsolatedAsyncioTestCase):
             stdout, stderr, SimpleNamespace(returncode=returncode), timed_out,
         ))) as run:
             with self.assertRaises(main.RenderException) as raised:
-                await self.manager._process_render(7, "replay.osr", "config.json", None, False)
+                await self.manager.render(7, "replay.osr", "config.json", None, False)
         run.assert_awaited_once()
         self.assertEqual(raised.exception.stdout, stdout)
         self.assertEqual(raised.exception.stderr, stderr)
         self.manager._download_beatmapset_with_fallback.assert_not_awaited()
         return raised.exception
 
-    async def test_pr_26_errors_reach_public_status_and_failed_replay_log(self):
+    async def test_pr_26_errors_reach_failed_replay_log(self):
         messages = (
             "Unsupported replay mod(s): STC. Update the viewer to a version that supports these mods",
             "Replay does not specify a ruleset",
@@ -65,20 +64,9 @@ class RenderErrorTests(unittest.IsolatedAsyncioTestCase):
                 ).encode()
                 error = await self.render_error(stderr)
                 self.assertEqual(str(error), f"Renderer error: {message}")
-                with patch.object(main, "render_manager", self.manager):
-                    await self.manager._handle_render_error(7, str(replay), error)
-                    client = TestClient(main.app)
-                    try:
-                        status = client.get("/status/7")
-                    finally:
-                        client.close()
-                self.assertEqual(status.status_code, 200)
-                self.assertEqual(status.json(), f"fail\nRenderer error: {message}")
-                log_path = max(Path("failed_replays").glob("*/log.txt"), key=lambda path: path.stat().st_mtime_ns)
-                log = log_path.read_bytes()
+                log = main.format_render_error(error).encode()
                 self.assertIn(str(error).encode(), log)
                 self.assertIn(stderr, log)
-                self.assertEqual(log_path.with_name("replay.osr").read_bytes(), b"replay-content")
 
     async def test_explicit_replay_error_does_not_retry_downloads(self):
         archive = Path("beatmap.osz")

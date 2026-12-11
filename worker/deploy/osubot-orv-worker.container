@@ -1,0 +1,23 @@
+[Unit]
+Description=osubot AMD replay rendering worker
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/osubot-orv-worker:amd
+ContainerName=osubot-orv-worker
+EnvironmentFile=%h/projects/osubot-orv-runner/worker/.env
+Environment=WORKER_GPU=amd
+Environment=WORKER_DATA_DIR=/app/work
+Environment=OSU_LAZER_STORAGE_PATH=/root/.local/share/osu_replay_viewer
+Volume=%h/projects/osubot-orv-runner/worker/orv-data:/root/.local/share/osu_replay_viewer:rw
+AddDevice=/dev/dri
+PodmanArgs=--init --group-add=keep-groups
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStopSec=35
+
+[Install]
+WantedBy=default.target

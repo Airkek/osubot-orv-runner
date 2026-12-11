@@ -51,6 +51,11 @@ temp/
 # Files used only to orchestrate or describe the image
 docker-compose.yml
 docker-compose.*.yml
+compose*.yml
 Dockerfile
 README*
 LICENSE
+
+# Broker and worker state
+data/
+work/

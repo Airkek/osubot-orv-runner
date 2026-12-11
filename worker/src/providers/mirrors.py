@@ -80,18 +80,21 @@ class MirrorV2Md5MetadataProvider(IMetadataProvider):
 class MirrorDownloadBeatmapsetProvider(IBeatmapsetProvider):
     """
     Download a beatmapset archive, defaulting to the CheeseGull download path:
-      GET {base}/{download_path}/{beatmapset_id} -> .osz bytes
+      GET {base}/{download_path}/{beatmapset_id}{download_suffix} -> .osz bytes
     """
 
-    def __init__(self, base_url: str, name: str, download_path: str = "d"):
+    def __init__(
+        self, base_url: str, name: str, download_path: str = "d", download_suffix: str = ""
+    ):
         self._mirror = _HttpMirror(base_url=base_url.rstrip("/"), name=name)
         self._download_path = download_path.strip("/")
+        self._download_suffix = download_suffix
         self.name = name
 
     async def probe_beatmapset(
         self, session: aiohttp.ClientSession, beatmapset_id: int
     ) -> bool:
-        url = f"{self._mirror.base_url}/{self._download_path}/{beatmapset_id}"
+        url = f"{self._mirror.base_url}/{self._download_path}/{beatmapset_id}{self._download_suffix}"
         timeout = aiohttp.ClientTimeout(total=6, connect=3, sock_read=3)
         async with session.get(
             url, headers={"Range": "bytes=0-3"}, timeout=timeout
@@ -106,7 +109,7 @@ class MirrorDownloadBeatmapsetProvider(IBeatmapsetProvider):
     async def download_beatmapset(
         self, session: aiohttp.ClientSession, beatmapset_id: int, dest_path: Path
     ) -> bool:
-        url = f"{self._mirror.base_url}/{self._download_path}/{beatmapset_id}"
+        url = f"{self._mirror.base_url}/{self._download_path}/{beatmapset_id}{self._download_suffix}"
         async with session.get(url) as resp:
             if resp.status == 404:
                 return False

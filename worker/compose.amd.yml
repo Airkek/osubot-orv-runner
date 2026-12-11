@@ -1,0 +1,30 @@
+name: osubot-orv-worker
+
+services:
+  osubot-orv-worker:
+    image: osubot-orv-worker:amd
+    build:
+      context: .
+      target: worker
+      args:
+        WORKER_GPU: amd
+        OSU_VIEWER_VERSION: ${OSU_VIEWER_VERSION:-latest}
+    init: true
+    env_file:
+      - .env
+    environment:
+      RENDER_SERVER_URL: ${RENDER_SERVER_URL:?Set RENDER_SERVER_URL to the main server URL}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set the same WORKER_TOKEN as on the server}
+      WORKER_GPU: amd
+      WORKER_DATA_DIR: /app/work
+      VAAPI_DEVICE: ${VAAPI_DEVICE:-/dev/dri/renderD128}
+      AMD_VIDEO_BITRATE: ${AMD_VIDEO_BITRATE:-20M}
+      OSU_LAZER_STORAGE_PATH: /root/.local/share/osu_replay_viewer
+    volumes:
+      - ${ORV_DATA_DIR:-./orv-data}:/root/.local/share/osu_replay_viewer:rw
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    devices:
+      - /dev/dri:/dev/dri
+    stop_grace_period: 30s
+    restart: unless-stopped

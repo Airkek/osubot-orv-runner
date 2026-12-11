@@ -10,6 +10,7 @@ orv-data/
 .idea/
 
 docker-compose.override.yml
+compose.override.yml
 
 .env
 
@@ -32,3 +33,7 @@ venv/
 dist/
 build/
 *.egg-info/
+
+# Broker and worker state
+data/
+work/
