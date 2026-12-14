@@ -114,6 +114,33 @@ class WorkerIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((failure / "replay.osr").read_bytes(), b"replay")
         self.assertIn("stderr", (failure / "log.txt").read_text())
 
+    async def test_amd_worker_passes_native_vaapi_config_and_parallel_count(self):
+        render_id = await self.submit()
+        worker = Worker(
+            self.url, "secret", backend="amd", directory=self.root / "amd", parallel=2
+        )
+
+        async def render(instance, job_id, replay, config_path, skin, custom_skin):
+            self.assertEqual(instance.parallel, 2)
+            config = json.loads(Path(config_path).read_text())
+            self.assertEqual(config["ffmpeg_options"]["mode"], "Vaapi")
+            self.assertEqual(
+                config["ffmpeg_options"]["video_rate_control"], "ConstantQuantizer"
+            )
+            self.assertEqual(config["ffmpeg_options"]["video_quality"], 26)
+            self.assertEqual(config["ffmpeg_options"]["ffmpeg_executable"], "ffmpeg")
+            self.assertEqual(config["output_options"]["pixel_format"], "NV12")
+            result = instance.output_directory / f"{job_id}.mp4"
+            result.write_bytes(b"native-vaapi")
+            return result
+
+        with patch.object(renderer.Renderer, "render", render):
+            await worker.run_once(self.session)
+        self.assertEqual(self.broker.get_status(render_id), "done")
+        self.assertEqual(
+            self.broker.result_path(render_id).read_bytes(), b"native-vaapi"
+        )
+
     async def test_shutdown_cancels_render_and_releases_job(self):
         render_id = await self.submit()
         started = asyncio.Event()

@@ -351,7 +351,7 @@ class AdaptiveRenderFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.manager._realm_reader.has_beatmap = AsyncMock(return_value=False)
         attempted_archives = []
 
-        async def render(cmd, timeout):
+        async def render(cmd, timeout, env=None):
             archive = Path(cmd[cmd.index("-osz") + 1])
             attempted_archives.append(archive.read_text())
             if len(attempted_archives) == 1:

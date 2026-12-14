@@ -1,79 +1,79 @@
-import importlib.util
+import copy
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from worker import configure_encoder
+from worker import Worker, configure_encoder
 
 
 class EncoderConfigTests(unittest.TestCase):
-    def test_amd_uses_vaapi_without_cuda_or_nvenc_options(self):
-        config = {
+    def setUp(self):
+        self.config = {
             "ffmpeg_options": {
+                "mode": "Pipe",
+                "libraries_path": "nvidia-libs",
+                "ffmpeg_executable": "ffmpeg",
                 "video_encoder": "h264_nvenc",
                 "video_encoder_preset": "p7",
                 "video_quality": 26,
+                "video_encoder_bitrate": "100M",
+                "video_rate_control": "ConstantQuantizer",
             },
             "output_options": {"pixel_format": "YUV420"},
         }
-        result = configure_encoder(config, "amd")
-        self.assertEqual(result["ffmpeg_options"]["video_encoder"], "h264_vaapi")
+
+    def test_amd_uses_native_vaapi_cqp_without_bitrate_limits(self):
+        with patch.dict(os.environ, {"AMD_VIDEO_QUALITY": "26"}):
+            result = configure_encoder(self.config, "amd")
+        options = result["ffmpeg_options"]
+        self.assertEqual(options["mode"], "Vaapi")
+        self.assertEqual(options["video_encoder"], "h264_vaapi")
+        self.assertEqual(options["ffmpeg_executable"], "ffmpeg")
+        self.assertEqual(options["libraries_path"], "")
+        self.assertEqual(options["video_rate_control"], "ConstantQuantizer")
+        self.assertEqual(options["video_quality"], 26)
+        for key in (
+            "video_encoder_bitrate",
+            "video_encoder_max_bitrate",
+            "video_encoder_buffer_size",
+        ):
+            self.assertIsNone(options[key])
+        self.assertFalse(options["use_cuda_if_possible"])
+        self.assertEqual(options["video_encoder_preset"], "")
         self.assertEqual(result["output_options"]["pixel_format"], "NV12")
-        self.assertIsNone(result["ffmpeg_options"]["video_quality"])
-        self.assertIsNone(result["ffmpeg_options"]["video_rate_control"])
-        self.assertIsNone(result["ffmpeg_options"]["video_encoder_bitrate"])
-        self.assertFalse(result["ffmpeg_options"]["use_cuda_if_possible"])
-        self.assertEqual(result["ffmpeg_options"]["video_encoder_preset"], "")
 
-    def test_vaapi_wrapper_preserves_probe_and_raw_input(self):
-        spec = importlib.util.spec_from_file_location(
-            "ffmpeg_vaapi",
-            Path(__file__).resolve().parents[1] / "docker/ffmpeg-vaapi.py",
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        probe = ["-h", "encoder=h264_vaapi"]
-        self.assertEqual(module.vaapi_arguments(probe, "/dev/dri/renderD129"), probe)
-        args = module.vaapi_arguments(
-            [
-                "-pixel_format",
-                "nv12",
-                "-i",
-                "pipe:0",
-                "-c:v",
-                "h264_vaapi",
-                "-pix_fmt",
-                "nv12",
-                "out.mp4",
-            ],
-            "/dev/dri/renderD129",
-        )
-        self.assertEqual(args[:2], ["-vaapi_device", "/dev/dri/renderD129"])
-        self.assertEqual(args[args.index("-pixel_format") + 1], "nv12")
-        self.assertEqual(args[args.index("-pix_fmt") + 1], "vaapi")
-        self.assertIn("format=nv12,hwupload", args)
-        self.assertEqual(args[-1], "out.mp4")
-        self.assertEqual(args[args.index("-rc_mode") + 1], "CQP")
-        self.assertEqual(args[args.index("-qp") + 1], "26")
+    def test_amd_quality_override_and_native_bounds(self):
+        for quality in (1, 26, 51):
+            with patch.dict(os.environ, {"AMD_VIDEO_QUALITY": str(quality)}):
+                result = configure_encoder(copy.deepcopy(self.config), "amd")
+                self.assertEqual(result["ffmpeg_options"]["video_quality"], quality)
+        for invalid in ("0", "-1", "52", "invalid", "26.5"):
+            with (
+                self.subTest(quality=invalid),
+                patch.dict(os.environ, {"AMD_VIDEO_QUALITY": invalid}),
+            ):
+                with self.assertRaisesRegex(ValueError, "AMD_VIDEO_QUALITY"):
+                    configure_encoder(copy.deepcopy(self.config), "amd")
+                with self.assertRaisesRegex(ValueError, "AMD_VIDEO_QUALITY"):
+                    Worker("http://localhost:9732", "secret", backend="amd")
 
-    def test_vaapi_quality_override_and_bounds(self):
-        spec = importlib.util.spec_from_file_location(
-            "ffmpeg_vaapi",
-            Path(__file__).resolve().parents[1] / "docker/ffmpeg-vaapi.py",
+    def test_nvidia_config_is_preserved(self):
+        original = copy.deepcopy(self.config)
+        self.assertEqual(configure_encoder(self.config, "nvidia"), original)
+
+    def test_invalid_parallel_is_rejected_before_claiming_a_job(self):
+        for invalid in (0, 5, -1, "invalid", "2.5"):
+            with (
+                self.subTest(parallel=invalid),
+                self.assertRaisesRegex(ValueError, "ORV_PARALLEL"),
+            ):
+                Worker("http://localhost:9732", "secret", parallel=invalid)
+        self.assertEqual(
+            Worker("http://localhost:9732", "secret", parallel="2").parallel, 2
         )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        for quality in (0, 26, 51):
-            args = module.vaapi_arguments(
-                ["-c:v", "h264_vaapi", "out.mp4"], "/dev/dri/renderD128", quality
-            )
-            self.assertEqual(args[args.index("-qp") + 1], str(quality))
-        for invalid in (-1, 52, "invalid"):
-            with self.subTest(quality=invalid), self.assertRaises(ValueError):
-                module.vaapi_arguments(
-                    ["-c:v", "h264_vaapi", "out.mp4"], "/dev/dri/renderD128", invalid
-                )
 
 
 if __name__ == "__main__":

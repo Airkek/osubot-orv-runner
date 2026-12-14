@@ -13,7 +13,7 @@ from pathlib import Path
 import aiofiles
 import aiohttp
 
-from renderer import Renderer, format_render_error
+from renderer import Renderer, format_render_error, parse_parallel
 
 logger = logging.getLogger("orv.worker")
 
@@ -22,17 +22,27 @@ class LeaseLost(Exception):
     pass
 
 
+def amd_video_quality():
+    try:
+        quality = int(os.getenv("AMD_VIDEO_QUALITY", "26"))
+    except ValueError:
+        raise ValueError("AMD_VIDEO_QUALITY must be an integer from 1 to 51") from None
+    if not 1 <= quality <= 51:
+        raise ValueError("AMD_VIDEO_QUALITY must be an integer from 1 to 51")
+    return quality
+
+
 def configure_encoder(config, backend):
     options = config["ffmpeg_options"]
     if backend == "amd":
         options.update(
-            mode="Pipe",
-            ffmpeg_executable="/app/docker/ffmpeg-vaapi.py",
+            mode="Vaapi",
+            libraries_path="",
+            ffmpeg_executable="ffmpeg",
             video_encoder="h264_vaapi",
             video_encoder_preset="",
-            # The viewer lacks VA-API CQP support, so the wrapper applies rc_mode and qp
-            video_rate_control=None,
-            video_quality=None,
+            video_rate_control="ConstantQuantizer",
+            video_quality=amd_video_quality(),
             video_encoder_bitrate=None,
             video_encoder_max_bitrate=None,
             video_encoder_buffer_size=None,
@@ -52,6 +62,7 @@ class Worker:
         backend="nvidia",
         directory=Path("work"),
         poll_interval=2,
+        parallel=1,
     ):
         if not server_url.startswith(("http://", "https://")):
             raise ValueError("RENDER_SERVER_URL must be an HTTP(S) URL")
@@ -65,6 +76,9 @@ class Worker:
         if backend not in ("nvidia", "amd"):
             raise ValueError(f"Unsupported WORKER_GPU: {backend}")
         self.backend = backend
+        if backend == "amd":
+            amd_video_quality()
+        self.parallel = parse_parallel(parallel)
         self.directory = directory
         self.poll_interval = poll_interval
 
@@ -219,7 +233,7 @@ class Worker:
             prefix="job-", dir=self.directory
         ) as temporary:
             directory = Path(temporary)
-            renderer = Renderer(directory)
+            renderer = Renderer(directory, parallel=self.parallel)
             renderer.temp_directory.mkdir()
             renderer.output_directory.mkdir()
             replay = directory / "replay.osr"
@@ -263,6 +277,7 @@ def main():
         os.getenv("WORKER_TOKEN", ""),
         os.getenv("WORKER_GPU", "nvidia"),
         Path(os.getenv("WORKER_DATA_DIR", "work")).resolve(),
+        parallel=os.getenv("ORV_PARALLEL", "1"),
     )
 
     async def run():

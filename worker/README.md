@@ -34,9 +34,10 @@ docker compose up -d --build
 
 ## AMD on Linux
 
-Uses Mesa OpenGL and VA-API H.264. Ryzen AI Max+ 395 needs a recent kernel and AMD
+Requires ORV 0.12.0 or newer and uses its native zero-copy VA-API encoder
+(OpenGL → DMA-BUF → H.264), with FFmpeg 8 shared libraries included in the image. Ryzen AI Max+ 395 needs a recent kernel and AMD
 firmware. Set `VAAPI_DEVICE` if the GPU uses a different render node, and optionally
-adjust `AMD_VIDEO_QUALITY` (H.264 constant QP, default `26`, range 0–51). Lower values
+adjust `AMD_VIDEO_QUALITY` (H.264 constant QP, default `26`, range 1–51). Lower values
 increase quality and file size. The encoder uses CQP rather than a fixed target
 bitrate, so simple scenes can produce smaller files. Existing `AMD_VIDEO_BITRATE`
 settings can be removed. Startup verifies hardware rendering and VA-API CQP
@@ -48,6 +49,17 @@ docker compose -f compose.amd.yml up -d --build
 
 Choose one Compose file; each is standalone and runs only the worker container.
 The server is started separately from its own project directory.
+
+## Parallel recording
+
+Set `ORV_PARALLEL=1`, `2`, `3`, or `4` in the worker's `.env` (default `1`).
+For faex1, use `ORV_PARALLEL=2`. This passes `--parallel 2` to ORV and splits
+one replay across two video processes; it does not claim two server jobs.
+The worker still downloads, reports, and renews a single job lease. ORV handles
+segment checks, audio, and the final MP4 mux, and can retry sequentially if playback
+diverges at a segment boundary. VA-API and parallel diagnostics appear in worker logs.
+Temporary segments stay within the job directory and are cleaned up after completion,
+cancellation, or lease loss. Worker shutdown terminates the complete process group.
 
 ## Rootless Podman autostart
 
@@ -74,8 +86,10 @@ and a clear skin download error is returned if both attempts fail.
 
 ## Viewer updates
 
-Rebuild with `--no-cache` to download a newer stable viewer. To use a specific
-release, add `--build-arg OSU_VIEWER_VERSION=<tag>` to `docker compose build`.
+The default image uses the latest stable ORV release (`latest`, currently 0.12.0).
+Set `OSU_VIEWER_VERSION` in `.env` to pin a specific tag. Rebuild with `--no-cache`
+to fetch a newer release when using `latest`. Native VA-API and `ORV_PARALLEL`
+require ORV 0.12.0 or newer.
 Keep `-f compose.amd.yml` when rebuilding or managing the AMD variant.
 
 ## Tests

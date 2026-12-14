@@ -64,7 +64,6 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 # Copy application files (include subdirectories like src/providers)
 COPY src/ /app/
 COPY docker/ /app/docker/
-RUN chmod +x /app/docker/ffmpeg-vaapi.py
 
 # Default command
 ENTRYPOINT ["/bin/bash", "/app/docker/wayland-entrypoint.sh"]

@@ -46,13 +46,24 @@ class RenderException(Exception):
         self.stderr = stderr
 
 
-async def run_with_timeout(cmd, timeout):
+def parse_parallel(value):
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("ORV_PARALLEL must be an integer from 1 to 4") from None
+    if not 1 <= count <= 4:
+        raise ValueError("ORV_PARALLEL must be an integer from 1 to 4")
+    return count
+
+
+async def run_with_timeout(cmd, timeout, env=None):
     # Start the subprocess
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         start_new_session=True,
+        env=env,
     )
 
     communicate_task = asyncio.create_task(proc.communicate())
@@ -84,7 +95,8 @@ async def run_with_timeout(cmd, timeout):
 
 
 class Renderer:
-    def __init__(self, directory=Path(".")):
+    def __init__(self, directory=Path("."), parallel=1):
+        self.parallel = parse_parallel(parallel)
         self.temp_directory = directory / TEMP_DIR
         self.output_directory = directory / RENDER_OUTPUT_DIR
         self._metadata_providers, self._beatmapset_providers = build_beatmap_providers()
@@ -126,6 +138,12 @@ class Renderer:
             "-c",
             str(config_path),
         ]
+        render_env = None
+        if self.parallel > 1:
+            base_cmd.extend(["--parallel", str(self.parallel)])
+            self.temp_directory.mkdir(parents=True, exist_ok=True)
+            # Keep ORV segment files inside the job for cleanup after cancellation
+            render_env = {**os.environ, "TMPDIR": str(self.temp_directory.resolve())}
 
         skin_filename_key = None
         skin_id = None
@@ -152,14 +170,22 @@ class Renderer:
                 cmd.extend(["-osz", str(beatmap_path)])
 
             logger.info(
-                "Starting render for %s (attempt=%s beatmapset_provider=%s)",
+                "Starting render for %s (attempt=%s beatmapset_provider=%s parallel=%s)",
                 render_id,
                 attempt,
                 download_state.current_provider
                 if download_state is not None
                 else "none",
+                self.parallel,
             )
-            stdout, stderr, proc, timed_out = await run_with_timeout(cmd, timeout=900)
+            stdout, stderr, proc, timed_out = await run_with_timeout(
+                cmd, timeout=900, env=render_env
+            )
+
+            for stream in (stdout or b"", stderr or b""):
+                for line in stream.decode(errors="replace").splitlines():
+                    if line.startswith(("[VA-API]", "[Parallel]")):
+                        logger.info("Render %s: %s", render_id, line)
 
             if timed_out:
                 raise RenderException(

@@ -26,6 +26,7 @@ services:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
       WORKER_DATA_DIR: /app/work
+      ORV_PARALLEL: ${ORV_PARALLEL:-1}
       OSU_LAZER_STORAGE_PATH: /root/.local/share/osu_replay_viewer
     volumes:
       - ${ORV_DATA_DIR:-./orv-data}:/root/.local/share/osu_replay_viewer:rw

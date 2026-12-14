@@ -78,6 +78,7 @@ RENDER_SERVER_URL=http://192.168.1.10:9732
 ORV_DATA_DIR=./orv-data
 VAAPI_DEVICE=/dev/dri/renderD128
 AMD_VIDEO_QUALITY=26
+ORV_PARALLEL=2
 ```
 
 From that worker directory, start the AMD variant:
@@ -103,6 +104,7 @@ the worker endpoints; the existing public render API remains unauthenticated.
 ### Viewer and display
 
 Worker images download the latest stable Linux x64 `Release` viewer by default.
+The current stable release is ORV `v0.12.0`.
 The archive is self-contained; the image includes ICU and needs no separate .NET
 installation. To fetch a newer viewer, rebuild the worker with `--no-cache`.
 Select a pre-release with `--build-arg OSU_VIEWER_VERSION=<tag>`.
@@ -126,6 +128,9 @@ Automatic read-only database discovery supports both names. Update an explicit
   across server/container restarts. Keep that directory when recreating the server
 - A worker takes one job at a time and renews its lease every third of the lease
   interval, including during downloads and uploads. Multiple workers claim jobs atomically
+- `ORV_PARALLEL` controls ORV processes within one replay, independently of the job
+  queue. The native viewer verifies and muxes the segments, with sequential fallback
+  if playback diverges. Set `ORV_PARALLEL=2` on faex1; the default is `1`
 - If a worker crashes, loses power, or loses connectivity for longer than its lease,
   the broker requeues the job. The default lease is 120 seconds; expiry is checked
   every 10 seconds and whenever a job is claimed or a public status is requested
@@ -180,9 +185,11 @@ Relative volume paths are resolved within the corresponding project directory.
 | `JOB_LEASE_SECONDS` | Server lease duration, minimum 3 | `120` |
 | `JOB_MAX_ATTEMPTS` | Server interrupted-attempt limit | `3` |
 | `JOB_TIMEOUT_SECONDS` | Server maximum duration per attempt | `1800` |
+| `OSU_VIEWER_VERSION` | Worker viewer release used at build time | `latest` |
+| `ORV_PARALLEL` | ORV video processes per replay, 1–4; set `2` on faex1 | `1` |
 | `ORV_DATA_DIR` | Each worker's viewer database and cache | `./orv-data` |
 | `VAAPI_DEVICE` | AMD worker's render node | `/dev/dri/renderD128` |
-| `AMD_VIDEO_QUALITY` | AMD worker's H.264 constant QP (0–51, lower means higher quality) | `26` |
+| `AMD_VIDEO_QUALITY` | AMD worker's H.264 constant QP (1–51, lower means higher quality) | `26` |
 | `OSU_API_CLIENT_ID` | Workers' osu! API v2 OAuth Client ID | unset |
 | `OSU_API_CLIENT_SECRET` | Workers' osu! API v2 OAuth Client Secret | unset |
 
@@ -271,10 +278,11 @@ names where supported by the viewer; this does not imply full o!rdr API compatib
 ### Local encoder settings
 
 NVIDIA encoder defaults are managed in `server/src/orv_config_manager.py`, independently of render
-requests. The AMD worker uses Pipe mode, NV12, and `h264_vaapi` with CQP 26.
-A small FFmpeg wrapper uploads frames to VA-API hardware surfaces and applies
-`-rc_mode CQP -qp <AMD_VIDEO_QUALITY>`, since the current viewer does not support
-VA-API constant QP directly. No target video bitrate is set in this mode:
+requests. The AMD worker uses ORV 0.12.0 native `Vaapi` mode, NV12, and `h264_vaapi`
+with CQP 26 (`AMD_VIDEO_QUALITY`, range 1–51). Frames pass from OpenGL through
+DMA-BUF to VA-API without the former external FFmpeg video wrapper. Native encoding
+requires FFmpeg 8 shared libraries, included in the worker image. No target video
+bitrate is set in this mode:
 
 
 | Constant | Viewer config under `ffmpeg_options` | Default |

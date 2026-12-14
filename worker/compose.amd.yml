@@ -17,6 +17,7 @@ services:
       WORKER_TOKEN: ${WORKER_TOKEN:?Set the same WORKER_TOKEN as on the server}
       WORKER_GPU: amd
       WORKER_DATA_DIR: /app/work
+      ORV_PARALLEL: ${ORV_PARALLEL:-1}
       VAAPI_DEVICE: ${VAAPI_DEVICE:-/dev/dri/renderD128}
       AMD_VIDEO_QUALITY: ${AMD_VIDEO_QUALITY:-26}
       OSU_LAZER_STORAGE_PATH: /root/.local/share/osu_replay_viewer
