@@ -24,6 +24,19 @@ Idle job polling and busy job heartbeats keep this process visible to the server
 the worker unregisters after cancelling and releasing any current job; after a
 crash, the server expires its presence using the job lease timeout.
 
+## GPU backend
+
+The same worker code supports both backends. `WORKER_GPU=nvidia` uses the API's
+NVENC configuration; `WORKER_GPU=amd` applies native VA-API settings. It defaults
+to `nvidia` for direct Python/image launches. Set it explicitly in `.env` for
+Podman or direct launches. The Compose files select the matching image and runtime
+backend themselves, so the AMD profile cannot accidentally override a NVIDIA worker.
+
+| Hardware | Compose file | Encoding |
+|----------|--------------|----------|
+| NVIDIA | `compose.yml` | `h264_nvenc`, NVENC |
+| AMD | `compose.amd.yml` | `h264_vaapi`, native VA-API |
+
 ## NVIDIA
 
 Requires NVIDIA Container Toolkit, a compatible NVIDIA driver, and `/dev/dri`.
